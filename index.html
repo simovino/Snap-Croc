@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>Croc Snap - Jungle Reaction Test</title>
+
+  <!-- PWA / installability -->
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#065f46">
+  <link rel="icon" href="icon-192.png">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Croc Snap">
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body {
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: manipulation;
+    }
+    .croc-hole {
+      perspective: 600px;
+    }
+    .croc {
+      transition: transform 0.12s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+      transform: translateY(110%);
+    }
+    .croc.active {
+      transform: translateY(0%);
+    }
+    .croc.hit {
+      transform: translateY(20%) scale(0.9);
+      filter: brightness(1.2);
+    }
+    @keyframes best-flash {
+      0% { transform: scale(0.9); opacity: 0; }
+      15% { transform: scale(1.05); opacity: 1; }
+      85% { transform: scale(1); opacity: 1; }
+      100% { transform: scale(1); opacity: 0; }
+    }
+    .best-banner {
+      animation: best-flash 1.8s ease forwards;
+    }
+  </style>
+</head>
+<body class="bg-stone-100 text-stone-800 min-h-screen flex flex-col justify-between font-sans pb-6">
+
+  <!-- Header & Active Session Summary -->
+  <header class="p-4 bg-emerald-800 text-stone-50 border-b-4 border-emerald-950 shadow-md">
+    <div class="max-w-md mx-auto">
+      <div class="flex justify-between items-center">
+        <h1 class="text-lg font-black tracking-wide uppercase flex items-center gap-1.5">
+          <span>🌿</span> Croc Snap
+        </h1>
+        <div class="flex items-center gap-1 bg-emerald-900/80 px-2.5 py-1 rounded-full border border-emerald-700 text-xs font-mono">
+          <span class="text-emerald-300 font-sans text-[10px] uppercase font-bold">Session Tag:</span>
+          <input type="text" id="session-tag-input" maxlength="10" value="SESSION1"
+            class="bg-transparent text-lime-300 font-bold w-20 text-center uppercase focus:outline-none focus:bg-emerald-950/50 rounded">
+        </div>
+      </div>
+
+      <!-- Session Stats Dashboard -->
+      <div class="grid grid-cols-3 gap-2 mt-3 text-xs text-center uppercase tracking-wider">
+        <div class="bg-emerald-900/60 p-2 rounded-xl border border-emerald-700/60 shadow-inner">
+          <span class="text-emerald-200/80 block text-[10px]">Session Best</span>
+          <span id="stat-session-best" class="text-lime-300 font-bold text-sm">-- ms</span>
+        </div>
+        <div class="bg-emerald-900/60 p-2 rounded-xl border border-emerald-700/60 shadow-inner">
+          <span class="text-emerald-200/80 block text-[10px]">Session Avg</span>
+          <span id="stat-session-avg" class="text-emerald-100 font-bold text-sm">-- ms</span>
+        </div>
+        <div class="bg-emerald-900/60 p-2 rounded-xl border border-emerald-700/60 shadow-inner">
+          <span class="text-emerald-200/80 block text-[10px]">Games Played</span>
+          <span id="stat-games-count" class="text-amber-300 font-bold text-sm">0</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Game Arena -->
+  <main class="flex-1 flex flex-col justify-center items-center px-4 py-3 max-w-md mx-auto w-full relative">
+
+    <!-- New Best flash banner -->
+    <div id="best-banner" class="best-banner hidden pointer-events-none absolute top-1 left-1/2 -translate-x-1/2 z-30 bg-amber-400 text-emerald-950 font-black text-xs uppercase tracking-wider px-3 py-1 rounded-full shadow-lg border border-amber-500">
+      🏆 New Session Best!
+    </div>
+
+    <!-- Game Progress & Live Status -->
+    <div class="w-full bg-white rounded-2xl border border-stone-200 p-3 shadow-sm mb-3 text-center">
+      <div class="flex justify-between items-center border-b border-stone-100 pb-2 mb-2">
+        <span class="text-xs font-bold text-stone-400 uppercase tracking-wider">Current Game</span>
+        <span id="game-progress" class="text-xs font-mono font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
+          Test 0 / 10
+        </span>
+      </div>
+
+      <!-- Live Banner -->
+      <div id="status-banner" class="h-10 flex flex-col justify-center items-center">
+        <p id="status-main" class="text-base font-bold text-stone-700">Tap "START GAME" to begin</p>
+        <p id="status-sub" class="text-xs text-stone-400">10 crocodile pops per game session.</p>
+      </div>
+
+      <!-- Test Progress Dots -->
+      <div id="dots-container" class="flex justify-center gap-1.5 mt-2">
+        <!-- 10 dots generated via JS -->
+      </div>
+    </div>
+
+    <!-- Playboard (3 Crocodile Holes) -->
+    <div id="playboard" class="w-full grid grid-cols-3 gap-3 my-1">
+      <!-- Hole 0 -->
+      <div class="croc-hole relative bg-amber-950/20 rounded-2xl border-4 border-amber-900/30 aspect-square overflow-hidden shadow-inner flex items-end justify-center cursor-pointer" data-index="0">
+        <div class="absolute bottom-0 w-full h-1/3 bg-emerald-800 rounded-t-xl z-20 pointer-events-none border-t border-emerald-600 shadow-md"></div>
+        <div class="croc absolute w-3/4 bottom-2 z-10 pointer-events-none">
+          <svg viewBox="0 0 100 100" class="w-full h-auto drop-shadow-md">
+            <path d="M 10 70 Q 20 20 50 20 Q 80 20 90 70 Z" fill="#16a34a" />
+            <circle cx="35" cy="35" r="8" fill="#facc15" />
+            <circle cx="35" cy="35" r="3" fill="#000" />
+            <circle cx="65" cy="35" r="8" fill="#facc15" />
+            <circle cx="65" cy="35" r="3" fill="#000" />
+            <path d="M 25 55 Q 50 45 75 55" stroke="#052e16" stroke-width="4" fill="none" />
+            <polygon points="30,55 35,63 40,55" fill="#fff" />
+            <polygon points="60,55 65,63 70,55" fill="#fff" />
+          </svg>
+        </div>
+      </div>
+
+      <!-- Hole 1 -->
+      <div class="croc-hole relative bg-amber-950/20 rounded-2xl border-4 border-amber-900/30 aspect-square overflow-hidden shadow-inner flex items-end justify-center cursor-pointer" data-index="1">
+        <div class="absolute bottom-0 w-full h-1/3 bg-emerald-800 rounded-t-xl z-20 pointer-events-none border-t border-emerald-600 shadow-md"></div>
+        <div class="croc absolute w-3/4 bottom-2 z-10 pointer-events-none">
+          <svg viewBox="0 0 100 100" class="w-full h-auto drop-shadow-md">
+            <path d="M 10 70 Q 20 20 50 20 Q 80 20 90 70 Z" fill="#16a34a" />
+            <circle cx="35" cy="35" r="8" fill="#facc15" />
+            <circle cx="35" cy="35" r="3" fill="#000" />
+            <circle cx="65" cy="35" r="8" fill="#facc15" />
+            <circle cx="65" cy="35" r="3" fill="#000" />
+            <path d="M 25 55 Q 50 45 75 55" stroke="#052e16" stroke-width="4" fill="none" />
+            <polygon points="30,55 35,63 40,55" fill="#fff" />
+            <polygon points="60,55 65,63 70,55" fill="#fff" />
+          </svg>
+        </div>
+      </div>
+
+      <!-- Hole 2 -->
+      <div class="croc-hole relative bg-amber-950/20 rounded-2xl border-4 border-amber-900/30 aspect-square overflow-hidden shadow-inner flex items-end justify-center cursor-pointer" data-index="2">
+        <div class="absolute bottom-0 w-full h-1/3 bg-emerald-800 rounded-t-xl z-20 pointer-events-none border-t border-emerald-600 shadow-md"></div>
+        <div class="croc absolute w-3/4 bottom-2 z-10 pointer-events-none">
+          <svg viewBox="0 0 100 100" class="w-full h-auto drop-shadow-md">
+            <path d="M 10 70 Q 20 20 50 20 Q 80 20 90 70 Z" fill="#16a34a" />
+            <circle cx="35" cy="35" r="8" fill="#facc15" />
+            <circle cx="35" cy="35" r="3" fill="#000" />
+            <circle cx="65" cy="35" r="8" fill="#facc15" />
+            <circle cx="65" cy="35" r="3" fill="#000" />
+            <path d="M 25 55 Q 50 45 75 55" stroke="#052e16" stroke-width="4" fill="none" />
+            <polygon points="30,55 35,63 40,55" fill="#fff" />
+            <polygon points="60,55 65,63 70,55" fill="#fff" />
+          </svg>
+        </div>
+      </div>
+    </div>
+
+    <!-- Action Button -->
+    <button id="btn-action" class="w-full mt-3 bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-black text-base py-3.5 rounded-xl shadow-md transition-all uppercase tracking-wider border-b-4 border-emerald-800">
+      START GAME (10 TESTS)
+    </button>
+  </main>
+
+  <!-- Session Game History Log -->
+  <section class="px-4 w-full max-w-md mx-auto">
+    <div class="bg-white rounded-2xl border border-stone-200 p-3 shadow-sm">
+      <div class="flex justify-between items-center mb-2 pb-1 border-b border-stone-100">
+        <h2 class="text-xs font-bold uppercase text-stone-400 tracking-wider">Session Games Log</h2>
+        <button id="btn-clear" class="text-xs font-semibold text-rose-500 hover:text-rose-600">Clear Session</button>
+      </div>
+      <div class="max-h-36 overflow-y-auto pr-1">
+        <table class="w-full text-left text-xs">
+          <thead class="text-stone-400 border-b border-stone-100 sticky top-0 bg-white">
+            <tr>
+              <th class="pb-1 font-semibold">Game #</th>
+              <th class="pb-1 font-semibold">Time</th>
+              <th class="pb-1 font-semibold">Game Avg</th>
+              <th class="pb-1 font-semibold">Best</th>
+              <th class="pb-1 font-semibold">Tag</th>
+            </tr>
+          </thead>
+          <tbody id="log-table-body" class="divide-y divide-stone-100 font-mono text-stone-600">
+            <!-- Dynamic rows -->
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <script>
+    // Audio Synthesizer
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+    function playSound(type) {
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+
+      const now = audioCtx.currentTime;
+      if (type === 'pop') {
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(320, now);
+        osc.frequency.exponentialRampToValueAtTime(750, now + 0.08);
+        gain.gain.setValueAtTime(0.25, now);
+        gain.gain.linearRampToValueAtTime(0.01, now + 0.08);
+        osc.start(now);
+        osc.stop(now + 0.08);
+      } else if (type === 'hit') {
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(160, now);
+        osc.frequency.exponentialRampToValueAtTime(50, now + 0.1);
+        gain.gain.setValueAtTime(0.4, now);
+        gain.gain.linearRampToValueAtTime(0.01, now + 0.1);
+        osc.start(now);
+        osc.stop(now + 0.1);
+      } else if (type === 'foul') {
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(180, now);
+        osc.frequency.setValueAtTime(120, now + 0.1);
+        gain.gain.setValueAtTime(0.3, now);
+        gain.gain.linearRampToValueAtTime(0.01, now + 0.2);
+        osc.start(now);
+        osc.stop(now + 0.2);
+      } else if (type === 'complete') {
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(523.25, now);
+        osc.frequency.setValueAtTime(659.25, now + 0.1);
+        osc.frequency.setValueAtTime(783.99, now + 0.2);
+        gain.gain.setValueAtTime(0.3, now);
+        gain.gain.linearRampToValueAtTime(0.01, now + 0.35);
+        osc.start(now);
+        osc.stop(now + 0.35);
+      }
+    }
+
+    function vibrate(pattern) {
+      if (navigator.vibrate) navigator.vibrate(pattern);
+    }
+
+    // App State
+    const TOTAL_TESTS_PER_GAME = 10;
+    let gameState = 'IDLE'; // IDLE, WAITING, ACTIVE, GAME_OVER
+    let activeHoleIndex = null;
+    let startTime = 0;
+    let popTimeout = null;
+
+    let currentGameResults = [];
+    let sessionGames = [];
+    let allTimeSessionBest = Infinity;
+
+    // Elements
+    const holes = document.querySelectorAll('.croc-hole');
+    const crocs = document.querySelectorAll('.croc');
+    const btnAction = document.getElementById('btn-action');
+    const btnClear = document.getElementById('btn-clear');
+    const statusMain = document.getElementById('status-main');
+    const statusSub = document.getElementById('status-sub');
+    const sessionTagInput = document.getElementById('session-tag-input');
+    const gameProgressText = document.getElementById('game-progress');
+    const dotsContainer = document.getElementById('dots-container');
+    const logTableBody = document.getElementById('log-table-body');
+    const bestBanner = document.getElementById('best-banner');
+
+    const statSessionBest = document.getElementById('stat-session-best');
+    const statSessionAvg = document.getElementById('stat-session-avg');
+    const statGamesCount = document.getElementById('stat-games-count');
+
+    // Init Dots UI
+    function initProgressDots() {
+      dotsContainer.innerHTML = '';
+      for (let i = 0; i < TOTAL_TESTS_PER_GAME; i++) {
+        const dot = document.createElement('div');
+        dot.id = `dot-${i}`;
+        dot.className = 'w-2.5 h-2.5 rounded-full bg-stone-200 border border-stone-300 transition-all';
+        dotsContainer.appendChild(dot);
+      }
+    }
+
+    function updateDotsUI() {
+      for (let i = 0; i < TOTAL_TESTS_PER_GAME; i++) {
+        const dot = document.getElementById(`dot-${i}`);
+        if (!dot) continue;
+        if (i < currentGameResults.length) {
+          dot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-500 border border-emerald-600 scale-110';
+        } else if (i === currentGameResults.length && gameState !== 'IDLE' && gameState !== 'GAME_OVER') {
+          dot.className = 'w-2.5 h-2.5 rounded-full bg-amber-400 border border-amber-500 animate-pulse scale-125';
+        } else {
+          dot.className = 'w-2.5 h-2.5 rounded-full bg-stone-200 border border-stone-300';
+        }
+      }
+    }
+
+    // Game Loop Logic
+    function startNewGame() {
+      currentGameResults = [];
+      gameProgressText.textContent = `Test 1 / ${TOTAL_TESTS_PER_GAME}`;
+      updateDotsUI();
+      scheduleNextCrocodile();
+    }
+
+    function scheduleNextCrocodile() {
+      crocs.forEach(c => c.classList.remove('active', 'hit'));
+      gameState = 'WAITING';
+      btnAction.disabled = true;
+      btnAction.classList.add('opacity-50');
+
+      const currentTestNum = currentGameResults.length + 1;
+      gameProgressText.textContent = `Test ${currentTestNum} / ${TOTAL_TESTS_PER_GAME}`;
+      updateDotsUI();
+
+      statusMain.textContent = 'Get Ready...';
+      statusMain.className = 'text-base font-bold text-amber-600 animate-pulse';
+      statusSub.textContent = 'Keep your finger ready!';
+
+      const delay = Math.floor(Math.random() * 2500) + 1200;
+
+      popTimeout = setTimeout(() => {
+        popCrocodile();
+      }, delay);
+    }
+
+    function popCrocodile() {
+      gameState = 'ACTIVE';
+      activeHoleIndex = Math.floor(Math.random() * holes.length);
+
+      crocs[activeHoleIndex].classList.add('active');
+      startTime = performance.now();
+      playSound('pop');
+
+      statusMain.textContent = 'SNAP IT!';
+      statusMain.className = 'text-xl font-black text-emerald-600 tracking-wide';
+      statusSub.textContent = 'Tap the crocodile NOW!';
+    }
+
+    function handleTap(clickedIndex) {
+      if (gameState === 'WAITING') {
+        // False start penalty
+        clearTimeout(popTimeout);
+        playSound('foul');
+        vibrate(120);
+
+        statusMain.textContent = 'TOO EARLY! (+500ms Penalty)';
+        statusMain.className = 'text-sm font-bold text-rose-600';
+        statusSub.textContent = 'Penalized 500ms for false start.';
+
+        // Record false start penalty
+        currentGameResults.push(750); // 750ms standard penalty
+        updateDotsUI();
+
+        if (currentGameResults.length >= TOTAL_TESTS_PER_GAME) {
+          finishGame();
+        } else {
+          setTimeout(() => scheduleNextCrocodile(), 1200);
+        }
+
+      } else if (gameState === 'ACTIVE') {
+        if (clickedIndex === activeHoleIndex) {
+          const reactionMs = Math.round(performance.now() - startTime);
+          gameState = 'WAITING';
+          playSound('hit');
+          vibrate(30);
+
+          crocs[activeHoleIndex].classList.remove('active');
+          crocs[activeHoleIndex].classList.add('hit');
+
+          currentGameResults.push(reactionMs);
+          updateDotsUI();
+
+          statusMain.textContent = `${reactionMs} ms`;
+          statusMain.className = 'text-2xl font-black text-emerald-600';
+          statusSub.textContent = reactionMs < 220 ? '⚡ Lightning fast!' : reactionMs < 320 ? '🎯 Sharp!' : '🐢 A bit slow!';
+
+          if (currentGameResults.length >= TOTAL_TESTS_PER_GAME) {
+            setTimeout(() => finishGame(), 800);
+          } else {
+            setTimeout(() => scheduleNextCrocodile(), 900);
+          }
+        }
+      }
+    }
+
+    function finishGame() {
+      gameState = 'GAME_OVER';
+      playSound('complete');
+      vibrate([40, 40, 40]);
+
+      const sum = currentGameResults.reduce((a, b) => a + b, 0);
+      const avg = Math.round(sum / currentGameResults.length);
+      const best = Math.min(...currentGameResults);
+      const timestamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const tag = (sessionTagInput.value.trim().substring(0, 10) || 'DEFAULT').toUpperCase();
+
+      const gameRecord = {
+        id: sessionGames.length + 1,
+        timestamp,
+        avg,
+        best,
+        tag,
+        results: [...currentGameResults]
+      };
+
+      sessionGames.unshift(gameRecord);
+
+      statusMain.textContent = `Game Over! Avg: ${avg} ms`;
+      statusMain.className = 'text-lg font-black text-emerald-800';
+      statusSub.textContent = `Best: ${best} ms across 10 tests.`;
+
+      if (best < allTimeSessionBest) {
+        allTimeSessionBest = best;
+        if (sessionGames.length > 1) {
+          bestBanner.classList.remove('hidden');
+          bestBanner.classList.remove('best-banner');
+          void bestBanner.offsetWidth; // restart animation
+          bestBanner.classList.add('best-banner');
+          setTimeout(() => bestBanner.classList.add('hidden'), 1800);
+        }
+      }
+
+      btnAction.disabled = false;
+      btnAction.classList.remove('opacity-50');
+      btnAction.textContent = 'PLAY ANOTHER GAME';
+
+      updateSessionStats();
+    }
+
+    // Attach Tap Handlers
+    holes.forEach(hole => {
+      const tapHandler = (e) => {
+        e.preventDefault();
+        const index = parseInt(hole.getAttribute('data-index'));
+        handleTap(index);
+      };
+      hole.addEventListener('touchstart', tapHandler, { passive: false });
+      hole.addEventListener('mousedown', tapHandler);
+    });
+
+    // Update Overall Session Stats & Log Table
+    function updateSessionStats() {
+      logTableBody.innerHTML = '';
+
+      if (sessionGames.length === 0) {
+        logTableBody.innerHTML = `<tr><td colspan="5" class="py-2 text-center text-stone-400 italic">No games completed in this session yet.</td></tr>`;
+        statSessionBest.textContent = '-- ms';
+        statSessionAvg.textContent = '-- ms';
+        statGamesCount.textContent = '0';
+        return;
+      }
+
+      let allBests = [];
+      let allAvgs = [];
+
+      sessionGames.forEach(game => {
+        allBests.push(game.best);
+        allAvgs.push(game.avg);
+
+        const row = document.createElement('tr');
+        row.className = 'hover:bg-stone-50';
+        row.innerHTML = `
+          <td class="py-1.5 font-bold text-stone-700">#${game.id}</td>
+          <td class="py-1.5 text-stone-400">${game.timestamp}</td>
+          <td class="py-1.5 font-bold text-emerald-700">${game.avg} ms</td>
+          <td class="py-1.5 text-amber-600 font-semibold">${game.best} ms</td>
+          <td class="py-1.5 text-stone-500 font-semibold uppercase">${escapeHtml(game.tag)}</td>
+        `;
+        logTableBody.appendChild(row);
+      });
+
+      const sessionBest = Math.min(...allBests);
+      const sessionAvg = Math.round(allAvgs.reduce((a, b) => a + b, 0) / allAvgs.length);
+
+      statSessionBest.textContent = `${sessionBest} ms`;
+      statSessionAvg.textContent = `${sessionAvg} ms`;
+      statGamesCount.textContent = sessionGames.length;
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/[&<>"']/g, (m) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;'
+      }[m]));
+    }
+
+    // Action Button Handler
+    btnAction.addEventListener('click', () => {
+      if (gameState === 'IDLE' || gameState === 'GAME_OVER') {
+        startNewGame();
+      }
+    });
+
+    // Clear Session Handler
+    btnClear.addEventListener('click', () => {
+      sessionGames = [];
+      currentGameResults = [];
+      allTimeSessionBest = Infinity;
+      gameState = 'IDLE';
+      btnAction.textContent = 'START GAME (10 TESTS)';
+      statusMain.textContent = 'Tap "START GAME" to begin';
+      statusMain.className = 'text-base font-bold text-stone-700';
+      statusSub.textContent = '10 crocodile pops per game session.';
+      gameProgressText.textContent = 'Test 0 / 10';
+      initProgressDots();
+      updateSessionStats();
+    });
+
+    // Input Enforcer (10 chars max)
+    sessionTagInput.addEventListener('input', () => {
+      if (sessionTagInput.value.length > 10) {
+        sessionTagInput.value = sessionTagInput.value.substring(0, 10);
+      }
+    });
+
+    // Boot
+    initProgressDots();
+    updateSessionStats();
+
+    // Register service worker for installability / offline support
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('sw.js').catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>
