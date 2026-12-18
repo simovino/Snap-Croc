@@ -1,0 +1,629 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Pedal lag test</title>
+<meta name="claude:search" content="A phone web app that times the delay between pressing a car's accelerator and the car starting to move. It records camera video with live data drawn on it, microphone sound and accelerometer data on one clock, detects the pedal sound and the start of motion, and reports the delay in milliseconds. Dark instrument-style screen with a big delay readout, strip charts and a run log with CSV export.">
+<meta name="theme-color" content="#0e1113">
+<style>
+:root{color-scheme:dark;--bg:#0e1113;--panel:#181c1f;--line:#2b3135;--ink:#eef1f2;--mute:#9aa4a9;--acc:#ff6a3d;--teal:#35d0ba;--warn:#ffd166;--bad:#ff5d6c}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+header{padding:14px 16px 6px}
+h1{margin:0;font-size:26px;line-height:1.1;letter-spacing:-.01em}
+h2{font-size:20px;margin:22px 0 8px}
+h3{font-size:17px;margin:18px 0 6px}
+#sensorLine{margin:4px 0 0;color:var(--mute);font-size:14px}
+nav{display:flex;gap:6px;padding:8px 16px;position:sticky;top:0;background:var(--bg);z-index:5;border-bottom:1px solid var(--line)}
+nav button{flex:1}
+main{padding:12px 16px 60px;max-width:900px;margin:0 auto}
+button{font:inherit;font-weight:600;min-height:46px;padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+button:disabled{opacity:.4;cursor:default}
+button.on{background:var(--ink);color:var(--bg)}
+button.pri{background:var(--teal);color:#06211d;border-color:var(--teal)}
+button.rec{background:var(--acc);color:#2a0c02;border-color:var(--acc)}
+button.small{min-height:40px;padding:6px 10px;font-size:14px}
+.stage{position:relative;background:#000;border-radius:12px;overflow:hidden;aspect-ratio:9/16;max-height:62vh;margin:0 auto;display:flex;align-items:center;justify-content:center}
+.stage canvas{width:100%;height:100%;object-fit:contain;display:block}
+#stageMsg{position:absolute;inset:auto 12px 12px 12px;text-align:center;color:var(--mute);font-size:15px}
+.readout{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}
+.readout div{background:var(--panel);border-radius:10px;padding:8px 10px}
+.readout span{display:block;color:var(--mute);font-size:13px}
+.readout b{font-size:24px;font-variant-numeric:tabular-nums}
+#bigDelay{color:var(--acc)}
+.btns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.status{margin:10px 0;padding:10px 12px;border-radius:10px;background:var(--panel);font-size:15px}
+.status.warn{border-left:4px solid var(--warn)}.status.ok{border-left:4px solid var(--teal)}.status.bad{border-left:4px solid var(--bad)}
+label{display:block;font-size:14px;color:var(--mute);margin:10px 0 4px}
+input,select,textarea{font:inherit;font-size:16px;width:100%;padding:10px;border-radius:8px;border:1px solid var(--line);background:#0b0e10;color:var(--ink)}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 10px}
+details{background:var(--panel);border-radius:10px;padding:4px 12px 12px;margin:12px 0}
+summary{cursor:pointer;font-weight:600;padding:10px 0;min-height:44px}
+.chk{display:flex;gap:10px;align-items:center;color:var(--ink);font-size:15px}
+.chk input{width:22px;height:22px}
+.run{background:var(--panel);border-radius:10px;padding:10px 12px;margin:8px 0;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.run .t{flex:1 1 220px}
+.run b{font-variant-numeric:tabular-nums}
+.mute{color:var(--mute);font-size:14px}
+#chart{width:100%;height:260px;display:block;background:#0b0e10;border-radius:10px;touch-action:none}
+#rvVideo{width:100%;max-height:60vh;background:#000;border-radius:10px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.row button{flex:1 1 auto}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--mute);margin:6px 0}
+.legend i{display:inline-block;width:12px;height:3px;vertical-align:middle;margin-right:5px}
+.method p,.method li{max-width:68ch}
+.method li{margin:4px 0}
+.dlg{position:fixed;inset:0;background:#000a;display:flex;align-items:center;justify-content:center;padding:20px;z-index:20}
+.dlg div{background:var(--panel);border-radius:12px;padding:18px;max-width:400px;width:100%}
+table{border-collapse:collapse;width:100%;font-size:14px}td,th{text-align:left;padding:6px 4px;border-bottom:1px solid var(--line);vertical-align:top}
+code{overflow-wrap:anywhere}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+<h1>Pedal lag test</h1>
+<p id="sensorLine">Sensors off</p>
+</header>
+<nav>
+<button id="tabTest" class="on">Test</button>
+<button id="tabRuns">Runs</button>
+<button id="tabMethod">Method</button>
+</nav>
+<main>
+
+<section id="pTest">
+<div class="stage"><canvas id="cv" width="720" height="1280"></canvas><div id="stageMsg">Tap Start sensors to begin</div></div>
+<div class="readout">
+<div><span>Pedal</span><b id="rPed">–</b></div>
+<div><span>Motion</span><b id="rMot">–</b></div>
+<div><span>Delay</span><b id="bigDelay">–</b></div>
+</div>
+<div id="status" class="status">Start the sensors, do a sync check, then record runs.</div>
+<div class="btns">
+<button id="bStart" class="pri">Start sensors</button>
+<button id="bSync" disabled>Sync check</button>
+<button id="bRec" class="rec" disabled>Record run</button>
+<button id="bStop" disabled>Stop</button>
+</div>
+
+<h2>This run</h2>
+<div class="grid2">
+<div><label for="mNo">Run number</label><input id="mNo" type="number" inputmode="numeric" min="1"></div>
+<div><label for="mCharge">Charge %</label><input id="mCharge" type="number" inputmode="numeric" min="0" max="100"></div>
+<div><label for="mDrive">One-pedal setting</label><select id="mDrive"><option>Standard</option><option>Low</option><option>Off</option></select></div>
+<div><label for="mStart">Start</label><select id="mStart"><option>Standstill</option><option>Slow roll</option></select></div>
+<div><label for="mTemp">Outside temp °C</label><input id="mTemp" type="number" inputmode="decimal"></div>
+<div><label for="mPress">Pedal press</label><select id="mPress"><option>Full, to the floor</option><option>Half</option><option>Light</option></select></div>
+</div>
+<label for="mNotes">Notes</label><textarea id="mNotes" rows="2" placeholder="Location, road, anything unusual"></textarea>
+
+<details id="settings">
+<summary>Detection settings</summary>
+<p class="mute">These only change how events are found. Raw data is always saved untouched, and you can re-run detection on a saved run.</p>
+<div class="grid2">
+<div><label for="sArm">Ignore sound for first (ms)</label><input id="sArm" type="number" inputmode="numeric"></div>
+<div><label for="sAudF">Pedal sound: times background</label><input id="sAudF" type="number" inputmode="decimal" step="0.5"></div>
+<div><label for="sAudMin">Pedal sound: minimum level (0–1)</label><input id="sAudMin" type="number" inputmode="decimal" step="0.01"></div>
+<div><label for="sMot">Motion threshold (m/s²)</label><input id="sMot" type="number" inputmode="decimal" step="0.05"></div>
+<div><label for="sSus">Motion must last (samples)</label><input id="sSus" type="number" inputmode="numeric" min="1"></div>
+<div><label for="sJerk">Sync tap: jolt threshold (m/s²)</label><input id="sJerk" type="number" inputmode="decimal" step="0.5"></div>
+<div><label for="sPost">Stop this long after motion (ms)</label><input id="sPost" type="number" inputmode="numeric"></div>
+<div><label for="sMax">Longest run (ms)</label><input id="sMax" type="number" inputmode="numeric"></div>
+</div>
+<label class="chk"><input id="sRaw" type="checkbox"> Also save plain camera video (no overlay). Uses more phone effort.</label>
+<div class="row"><button id="bReset" class="small">Reset to defaults</button></div>
+</details>
+</section>
+
+<section id="pRuns" hidden>
+<div id="review" hidden>
+<div class="row"><button id="bBack" class="small">All runs</button></div>
+<h2 id="rvTitle">Run</h2>
+<p id="rvMeta" class="mute"></p>
+<div id="rvRes" class="status"></div>
+<video id="rvVideo" controls playsinline></video>
+<h3>Timeline</h3>
+<div class="legend"><span><i style="background:#ff6a3d"></i>Acceleration change</span><span><i style="background:#35d0ba"></i>Sound level</span><span><i style="background:#fff"></i>Auto events</span><span><i style="background:#ffd166"></i>Your marks</span></div>
+<canvas id="chart"></canvas>
+<div class="row">
+<button id="bZoom" class="small">Whole run</button>
+<button id="bMarkP" class="small">Mark pedal</button>
+<button id="bMarkM" class="small">Mark motion</button>
+<button id="bClearM" class="small">Clear marks</button>
+<button id="bRedo" class="small">Re-detect</button>
+</div>
+<p id="markHint" class="mute">To mark by hand, tap Mark pedal or Mark motion, then tap the timeline.</p>
+<h3>Save</h3>
+<div class="row">
+<button id="dVid" class="small">Video</button>
+<button id="dRaw" class="small">Plain video</button>
+<button id="dCsv" class="small">Data CSV</button>
+<button id="dSum" class="small">Summary</button>
+<button id="dShare" class="small">Share all</button>
+</div>
+<p id="rvHash" class="mute"></p>
+<div class="row"><button id="bDel" class="small">Delete this run</button></div>
+</div>
+<div id="list">
+<div class="row"><button id="bTable" class="small">Download runs table</button></div>
+<div id="runList"><p class="mute">No runs yet.</p></div>
+</div>
+</section>
+
+<section id="pMethod" class="method" hidden>
+<h2>What this measures</h2>
+<p>The time from your foot hitting the accelerator to the car starting to move. The phone hears the pedal press and feels the car move, and both are timed on the phone's own clock.</p>
+<h2>What is recorded</h2>
+<ul>
+<li><b>Video:</b> the rear camera at up to 1280×720, 30 frames a second, with the live data drawn onto every frame: date and time, run number, charge, one-pedal setting, run clock in ms, sound level and acceleration traces, detected events and the delay.</li>
+<li><b>Sound:</b> the microphone, with noise suppression, echo cancelling and auto gain turned off so the pedal sound is not altered. Analysed in blocks of 128 samples (about 2.7 ms at 48 kHz).</li>
+<li><b>Motion:</b> the phone's accelerometer (all three axes, including gravity), about 60 samples a second in Chrome on Android. The sample rate actually achieved is saved with each run.</li>
+<li><b>Details you type:</b> run number, charge, one-pedal setting, start type, pedal press, outside temperature, notes.</li>
+</ul>
+<h2>How the events are found</h2>
+<ol>
+<li><b>Pedal:</b> the app measures the background sound level in the first 2 seconds of the run. The pedal event is the first sound after that which is louder than a set multiple of the background (6 times by default) and above a minimum level.</li>
+<li><b>Motion:</b> the app takes the average acceleration in the 0.6 s before the pedal sound as the resting level. The car is moving when the acceleration differs from that resting level by more than the threshold (0.4 m/s² by default) for 3 samples in a row. The crossing time is worked out between the two samples either side of it.</li>
+<li><b>Delay:</b> motion time minus pedal time.</li>
+<li><b>Manual marks:</b> if a detection is wrong, you can mark either event by hand on the timeline. Hand marks are saved and reported separately from the automatic ones.</li>
+</ol>
+<h2>Keeping the clocks in step</h2>
+<p>Sound and motion reach the app through different routes, each with a small fixed delay. The sync check measures the difference: tap the phone's edge firmly onto a hard padded surface 6 to 10 times, a second apart. Each tap makes a sound and a jolt at the same instant, so the gap the app sees between them is the timing offset. The app takes the middle value of all taps and subtracts it from each run's delay, giving the sync-corrected delay. Do a sync check every time you open the app.</p>
+<h2>Accuracy</h2>
+<ul>
+<li>Pedal sound timing: within about 3 ms.</li>
+<li>Motion timing: samples are about 17 ms apart. Working out the crossing between samples cuts the error to roughly ±5–10 ms.</li>
+<li>Sync correction: roughly ±5–10 ms, depending on how many taps were detected and how much they varied (shown as the spread).</li>
+<li>Overall: about ±20–30 ms per run. Comparing many runs taken the same way is more reliable than any single run.</li>
+<li>The motion threshold means the app detects movement slightly after the very first movement, by a similar small amount on every run. So the figure is best used to compare runs, for example high charge against low charge.</li>
+<li>The delay counts from the foot hitting the pedal, so it includes the time the pedal takes to travel. Press the same way every run.</li>
+<li>A hand-held phone shakes. The resting level and threshold allow for some shake, but a firmly braced phone gives cleaner results.</li>
+</ul>
+<h2>What is and isn't captured</h2>
+<ul>
+<li>Chrome on Android can't record the phone's screen, so the app draws its readouts onto the camera video instead. The saved video shows the same data the screen shows.</li>
+<li>The app can't read the car's own data, such as pedal position or motor torque. It only knows what the phone hears and feels.</li>
+<li>Nothing is uploaded. Runs stay on this phone until you save or share them.</li>
+<li>The data CSV holds the raw sensor readings exactly as received, never trimmed or filtered. The summary file lists the results, settings and a SHA-256 fingerprint of the video and CSV, so anyone can check the files weren't changed later.</li>
+</ul>
+<h2>Suggested test procedure</h2>
+<ol>
+<li>Use an empty private car park or similar safe, legal place. Have a passenger run the phone. The driver watches the road, not the phone.</li>
+<li>Keep the driver's footwell clear. Never put the phone or anything else near the pedals.</li>
+<li>Passenger holds the phone braced firmly against the seat or centre console, camera aimed at the driver's right foot, in portrait.</li>
+<li>Open the app, tap Start sensors, then Sync check.</li>
+<li>Type the charge %, one-pedal setting and run number.</li>
+<li>Tap Record run. Wait for GO on screen (2 seconds) with the car still, then the passenger says go.</li>
+<li>Driver lifts the right foot a few cm and presses the pedal quickly and fully to the floor, the same way each time, then brakes normally once moving.</li>
+<li>The run stops by itself 3 s after motion. Check the result, then repeat.</li>
+<li>Do about 5 runs each at high charge (80–90%), medium (about 50%) and low (about 20%), same setting and technique.</li>
+</ol>
+<p class="mute">Pedal lag test v<span id="ver"></span>. Single page, no install, works offline once loaded.</p>
+</section>
+</main>
+
+<video id="cam" playsinline muted hidden></video>
+
+<script>
+{
+const VER='1.0.0';
+const $=id=>document.getElementById(id);
+$('ver').textContent=VER;
+const DEF={armMs:2000,audFactor:6,audMin:0.03,motThr:0.4,sustain:3,jerkThr:3,postMs:3000,maxMs:20000,raw:false};
+const SET=[['sArm','armMs'],['sAudF','audFactor'],['sAudMin','audMin'],['sMot','motThr'],['sSus','sustain'],['sJerk','jerkThr'],['sPost','postMs'],['sMax','maxMs']];
+let P={...DEF};
+try{P={...DEF,...JSON.parse(localStorage.getItem('plt-set')||'{}')}}catch(e){}
+function showSet(){for(const[i,k]of SET)$(i).value=P[k];$('sRaw').checked=!!P.raw}
+function readSet(){for(const[i,k]of SET){const v=parseFloat($(i).value);if(isFinite(v))P[k]=v}P.sustain=Math.max(1,Math.round(P.sustain));P.raw=$('sRaw').checked;try{localStorage.setItem('plt-set',JSON.stringify(P))}catch(e){}}
+showSet();
+for(const[i]of SET)$(i).addEventListener('change',readSet);
+$('sRaw').addEventListener('change',readSet);
+$('bReset').onclick=()=>{P={...DEF};showSet();readSet()};
+const META=['mCharge','mDrive','mStart','mTemp','mPress','mNotes'];
+try{const m=JSON.parse(localStorage.getItem('plt-meta')||'{}');for(const k of META)if(m[k]!=null)$(k).value=m[k]}catch(e){}
+for(const k of META)$(k).addEventListener('change',()=>{const m={};for(const j of META)m[j]=$(j).value;try{localStorage.setItem('plt-meta',JSON.stringify(m))}catch(e){}});
+
+// ---------- tabs
+const TABS=[['tabTest','pTest'],['tabRuns','pRuns'],['tabMethod','pMethod']];
+function tab(n){for(const[b,p]of TABS){$(b).classList.toggle('on',b===n);$(p).hidden=b!==n}if(n==='tabRuns'&&$('review').hidden)listRuns()}
+for(const[b]of TABS)$(b).onclick=()=>tab(b);
+
+// ---------- helpers
+const pad=(n,w=2)=>String(n).padStart(w,'0');
+const ms=v=>v==null||!isFinite(v)?'–':Math.round(v)+' ms';
+function localStamp(d){return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+' '+pad(d.getHours())+':'+pad(d.getMinutes())+':'+pad(d.getSeconds())+'.'+pad(d.getMilliseconds(),3)}
+function fileBase(r){const d=new Date(r.created);return 'PedalLag_'+d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+'_'+pad(d.getHours())+pad(d.getMinutes())+pad(d.getSeconds())+'_run'+pad(r.no)}
+const median=a=>{if(!a.length)return null;const s=[...a].sort((x,y)=>x-y),m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2};
+function pct(a,q){if(!a.length)return 0;const s=[...a].sort((x,y)=>x-y);return s[Math.min(s.length-1,Math.floor(s.length*q))]}
+function setStatus(t,c){const e=$('status');e.textContent=t;e.className='status'+(c?' '+c:'')}
+async function sha(blob){const b=await crypto.subtle.digest('SHA-256',await blob.arrayBuffer());return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
+function dl(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
+function ask(text,yes){const d=document.createElement('div');d.className='dlg';d.innerHTML='<div><p></p><div class="row"><button class="small">Cancel</button><button class="small rec">Delete</button></div></div>';d.querySelector('p').textContent=text;const[b1,b2]=d.querySelectorAll('button');b1.onclick=()=>d.remove();b2.onclick=()=>{d.remove();yes()};document.body.appendChild(d);b1.focus()}
+
+// ---------- storage
+let dbp=null;
+function db(){if(!dbp)dbp=new Promise((res,rej)=>{const q=indexedDB.open('pedal-lag',1);q.onupgradeneeded=()=>q.result.createObjectStore('runs',{keyPath:'id'});q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error)});return dbp}
+async function dbDo(mode,fn){const d=await db();return new Promise((res,rej)=>{const t=d.transaction('runs',mode),s=t.objectStore('runs');const q=fn(s);t.oncomplete=()=>res(q&&q.result);t.onerror=()=>rej(t.error)})}
+const putRun=r=>dbDo('readwrite',s=>s.put(r));
+const getRun=id=>dbDo('readonly',s=>s.get(id));
+const allRuns=()=>dbDo('readonly',s=>s.getAll());
+const delRun=id=>dbDo('readwrite',s=>s.delete(id));
+async function nextNo(){try{const a=await allRuns();return a.reduce((m,r)=>Math.max(m,r.no||0),0)+1}catch(e){return 1}}
+nextNo().then(n=>{if(!$('mNo').value)$('mNo').value=n});
+
+// ---------- live state
+const S={on:false,stream:null,actx:null,sr:48000,liveOff:null,accel:[],aud:[],run:null,sync:null,calib:null,ema:null,frozen:null,wake:null,camW:0,camH:0,lastIv:[]};
+const KEEP=8000;
+function trim(arr,now){let i=0;while(i<arr.length&&arr[i].t<now-KEEP)i++;if(i)arr.splice(0,i)}
+
+function onMotion(e){
+  const g=e.accelerationIncludingGravity;if(!g||g.x==null)return;
+  const now=performance.now();let t=e.timeStamp;if(!(Math.abs(t-now)<1000))t=now;
+  const l=e.acceleration;
+  const s={t,x:g.x,y:g.y,z:g.z,lx:l&&l.x!=null?l.x:null,ly:l&&l.y!=null?l.y:null,lz:l&&l.z!=null?l.z:null,iv:e.interval};
+  const p=S.accel[S.accel.length-1];if(p){S.lastIv.push(t-p.t);if(S.lastIv.length>120)S.lastIv.shift()}
+  S.accel.push(s);
+  if(S.run&&!S.run.done)S.run.accel.push(s);
+  if(S.sync)S.sync.accel.push(s);
+  if(!S.frozen){if(!S.ema)S.ema=[s.x,s.y,s.z];else{const k=0.03;S.ema=[S.ema[0]+k*(s.x-S.ema[0]),S.ema[1]+k*(s.y-S.ema[1]),S.ema[2]+k*(s.z-S.ema[2])]}}
+}
+
+const WK=`class B extends AudioWorkletProcessor{constructor(){super();this.b=[]}process(i){const c=i[0]&&i[0][0];if(c){let pk=0,pi=0,ss=0;for(let k=0;k<c.length;k++){const v=c[k]<0?-c[k]:c[k];ss+=v*v;if(v>pk){pk=v;pi=k}}this.b.push(currentFrame,pk,pi,Math.sqrt(ss/c.length),c.length);if(this.b.length>=40){this.port.postMessage(this.b);this.b=[]}}return true}}registerProcessor('blk',B);`;
+function onAudio(ev){
+  const b=ev.data,sr=S.sr,n=b.length,now=performance.now();
+  const end=(b[n-5]+b[n-1])/sr*1000,cand=now-end;
+  S.liveOff=S.liveOff==null?cand:Math.min(cand,S.liveOff+0.02);
+  if(S.run&&!S.run.done)S.run.audMin=Math.min(S.run.audMin,cand);
+  if(S.sync)S.sync.audMin=Math.min(S.sync.audMin,cand);
+  for(let k=0;k<n;k+=5){
+    const blk={f:b[k],pf:b[k]+b[k+2],pk:b[k+1],rms:b[k+3],n:b[k+4]};
+    S.aud.push({t:blk.f/sr*1000+S.liveOff,pk:blk.pk});
+    if(S.run&&!S.run.done)S.run.audio.push(blk);
+    if(S.sync)S.sync.audio.push(blk);
+  }
+}
+
+async function start(){
+  $('bStart').disabled=true;setStatus('Asking for camera, microphone and motion sensor…');
+  try{
+    if(typeof DeviceMotionEvent!=='undefined'&&typeof DeviceMotionEvent.requestPermission==='function'){const r=await DeviceMotionEvent.requestPermission();if(r!=='granted')throw new Error('Motion sensor permission was refused.')}
+    S.actx=new (window.AudioContext||window.webkitAudioContext)({latencyHint:'interactive'});
+    S.stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30}},audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1}});
+    const v=$('cam');v.srcObject=S.stream;await v.play();
+    S.sr=S.actx.sampleRate;
+    const url=URL.createObjectURL(new Blob([WK],{type:'application/javascript'}));
+    await S.actx.audioWorklet.addModule(url);
+    const src=S.actx.createMediaStreamSource(S.stream);
+    const node=new AudioWorkletNode(S.actx,'blk',{numberOfInputs:1,numberOfOutputs:0});
+    node.port.onmessage=onAudio;src.connect(node);
+    if(S.actx.state!=='running')await S.actx.resume();
+    window.addEventListener('devicemotion',onMotion);
+    S.on=true;wake();
+    $('stageMsg').textContent='';
+    $('bSync').disabled=false;$('bRec').disabled=false;
+    setStatus('Sensors on. Do a sync check next (Sync check, then tap the phone edge onto a padded hard surface 6–10 times).','warn');
+    setTimeout(()=>{if(!S.accel.length)setStatus('No motion sensor data. In Chrome, check Site settings > Motion sensors is allowed for this page, then reload.','bad')},2500);
+    loop();
+  }catch(e){setStatus('Could not start: '+(e.message||e)+' Check the browser allowed camera, microphone and motion sensors.','bad');$('bStart').disabled=false}
+}
+async function wake(){try{S.wake=await navigator.wakeLock.request('screen')}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&S.on)wake()});
+$('bStart').onclick=start;
+
+function sensorLine(){
+  const v=$('cam');const iv=median(S.lastIv);
+  const hz=iv?Math.round(1000/iv):0;
+  $('sensorLine').textContent=`Camera ${v.videoWidth}×${v.videoHeight} · Mic ${Math.round(S.sr/100)/10} kHz · Motion ${hz?hz+' Hz ('+iv.toFixed(1)+' ms)':'no data'}`+(S.calib?` · Sync ${S.calib.offset.toFixed(0)} ms`:' · Not synced');
+}
+
+// ---------- analysis
+function runArrays(r){
+  const off=isFinite(r.audMin)?r.audMin:0;
+  const A=r.audio.map(b=>({t:b.f/r.sr*1000+off-r.t0,tp:b.pf/r.sr*1000+off-r.t0,pk:b.pk,rms:b.rms}));
+  const G=r.accel.map(g=>({...g,t:g.t-r.t0}));
+  return{A,G};
+}
+function detect(A,G,p){
+  const q=A.filter(a=>a.t>=0&&a.t<p.armMs).map(a=>a.pk);
+  const noise=pct(q,0.9);
+  const aThr=Math.max(p.audMin,p.audFactor*noise);
+  let ped=null;for(const a of A)if(a.t>=p.armMs&&a.pk>=aThr){ped=a.tp;break}
+  const ref=ped!=null?ped:p.armMs;
+  const w=G.filter(g=>g.t>=ref-600&&g.t<=ref);
+  const out={ped,mot:null,delay:null,aThr,noise,base:null,mNoise:null};
+  if(w.length<3)return out;
+  const base=[0,1,2].map(i=>w.reduce((s,g)=>s+[g.x,g.y,g.z][i],0)/w.length);
+  const mag=g=>Math.hypot(g.x-base[0],g.y-base[1],g.z-base[2]);
+  out.base=base;out.mNoise=Math.sqrt(w.reduce((s,g)=>s+mag(g)**2,0)/w.length);
+  if(ped==null)return out;
+  for(let i=1;i<G.length;i++){
+    if(G[i].t<=ped)continue;
+    let ok=true;for(let k=0;k<p.sustain;k++){const g=G[i+k];if(!g||mag(g)<p.motThr){ok=false;break}}
+    if(!ok)continue;
+    const g0=G[i-1],g1=G[i],m0=mag(g0),m1=mag(g1);
+    let t=g1.t;if(m0<p.motThr&&m1>m0)t=g0.t+(p.motThr-m0)/(m1-m0)*(g1.t-g0.t);
+    out.mot=t;out.delay=t-ped;break;
+  }
+  return out;
+}
+function syncDetect(A,G,p){
+  const med=median(A.map(a=>a.pk))||0;
+  const thr=Math.max(p.audMin*2,10*med);
+  const au=[];for(const a of A)if(a.pk>=thr&&(!au.length||a.tp-au[au.length-1]>300))au.push(a.tp);
+  const ac=[];for(let i=1;i<G.length;i++){const j=Math.hypot(G[i].x-G[i-1].x,G[i].y-G[i-1].y,G[i].z-G[i-1].z);if(j>=p.jerkThr&&(!ac.length||G[i].t-ac[ac.length-1]>300))ac.push((G[i-1].t+G[i].t)/2)}
+  const d=[];for(const a of au){let best=null;for(const c of ac){const x=c-a;if(x>=-100&&x<=250&&(best==null||Math.abs(x)<Math.abs(best)))best=x}if(best!=null)d.push(best)}
+  return{n:d.length,sounds:au.length,jolts:ac.length,offset:median(d),spread:d.length?Math.max(...d)-Math.min(...d):null,all:d};
+}
+
+// ---------- sync check
+$('bSync').onclick=()=>{
+  if(S.run&&!S.run.done)return;
+  S.sync={t0:performance.now(),audio:[],accel:[],audMin:Infinity};
+  $('bSync').disabled=true;$('bRec').disabled=true;
+  setStatus('Sync check: tap the phone edge firmly onto a padded hard surface, once a second, 6–10 times…','warn');
+  setTimeout(()=>{
+    const s=S.sync;S.sync=null;
+    const r={...s,sr:S.sr,audMin:s.audMin};const{A,G}=runArrays(r);
+    const out=syncDetect(A,G,P);
+    $('bSync').disabled=false;$('bRec').disabled=false;
+    if(out.n>=3){S.calib={offset:out.offset,n:out.n,spread:out.spread,all:out.all,at:new Date().toISOString(),local:localStamp(new Date())};
+      setStatus(`Sync done: offset ${out.offset.toFixed(1)} ms from ${out.n} taps (spread ${out.spread.toFixed(0)} ms). Runs will show a sync-corrected delay.`,out.spread>60?'warn':'ok')}
+    else setStatus(`Sync failed: matched ${out.n} taps (heard ${out.sounds}, felt ${out.jolts}). Tap harder, or lower the sync tap jolt threshold in settings, and try again.`,'bad');
+  },10000);
+};
+
+// ---------- recording
+function pickMime(){const c=['video/mp4;codecs="avc1.42E01E,mp4a.40.2"','video/mp4','video/webm;codecs=vp8,opus','video/webm'];for(const m of c)try{if(MediaRecorder.isTypeSupported(m))return m}catch(e){}return ''}
+function rec(stream){const mime=pickMime();const mr=new MediaRecorder(stream,mime?{mimeType:mime,videoBitsPerSecond:5e6}:{});const ch=[];mr.ondataavailable=e=>{if(e.data&&e.data.size)ch.push(e.data)};const done=new Promise(r=>{mr.onstop=()=>r(new Blob(ch,{type:mr.mimeType||mime||'video/webm'}))});mr.start(1000);return{mr,done}}
+
+$('bRec').onclick=()=>{
+  if(!S.on||(S.run&&!S.run.done)||S.sync)return;
+  readSet();
+  const cv=$('cv');
+  const out=new MediaStream([...cv.captureStream(30).getVideoTracks(),...S.stream.getAudioTracks()]);
+  const no=parseInt($('mNo').value)||1;
+  const now=new Date();
+  S.run={id:now.getTime()+'-'+Math.random().toString(36).slice(2,7),no,created:now.toISOString(),local:localStamp(now),tz:Intl.DateTimeFormat().resolvedOptions().timeZone,
+    meta:{charge:$('mCharge').value,drive:$('mDrive').value,start:$('mStart').value,temp:$('mTemp').value,press:$('mPress').value,notes:$('mNotes').value},
+    p:{...P},calib:S.calib?{...S.calib}:null,sr:S.sr,t0:performance.now(),audMin:Infinity,audio:[],accel:[],done:false,live:null,
+    ua:navigator.userAgent,cam:{w:$('cam').videoWidth,h:$('cam').videoHeight}};
+  S.frozen=null;
+  S.rec=rec(out);S.recRaw=P.raw?rec(S.stream):null;
+  S.run.mime=S.rec.mr.mimeType;
+  $('bRec').disabled=true;$('bSync').disabled=true;$('bStop').disabled=false;
+  $('rPed').textContent='–';$('rMot').textContent='–';$('bigDelay').textContent='–';
+  setStatus('Recording. Keep the car still until GO shows.','warn');
+};
+$('bStop').onclick=()=>finish();
+
+async function finish(){
+  const r=S.run;if(!r||r.done)return;
+  r.done=true;r.t1=performance.now();
+  $('bStop').disabled=true;setStatus('Saving run…');
+  r.rec=S.rec;S.rec=null;const rr=S.recRaw;S.recRaw=null;
+  r.rec.mr.stop();if(rr)rr.mr.stop();
+  const video=await r.rec.done;const raw=rr?await rr.done:null;
+  const{A,G}=runArrays(r);const res=detect(A,G,r.p);
+  const rec={id:r.id,no:r.no,created:r.created,local:r.local,tz:r.tz,meta:r.meta,p:r.p,calib:r.calib,sr:r.sr,t0:r.t0,t1:r.t1,audMin:r.audMin,audio:r.audio,accel:r.accel,ua:r.ua,cam:r.cam,mime:r.mime,
+    video,raw,auto:{ped:res.ped,mot:res.mot,delay:res.delay,aThr:res.aThr,noise:res.noise,mNoise:res.mNoise},manual:{ped:null,mot:null},hash:{}};
+  try{rec.hash.video=await sha(video);if(raw)rec.hash.raw=await sha(raw);rec.hash.csv=await sha(new Blob([csv(rec)]))}catch(e){}
+  try{await putRun(rec)}catch(e){setStatus('Could not store the run on the phone ('+(e.message||e)+'). Save the files now from the run page.','bad')}
+  S.run=null;S.frozen=null;
+  $('mNo').value=r.no+1;
+  $('bRec').disabled=false;$('bSync').disabled=false;
+  setStatus(res.delay!=null?`Run ${r.no} saved. Delay ${Math.round(res.delay)} ms`+(rec.calib?`, sync-corrected ${Math.round(res.delay-rec.calib.offset)} ms.`:' (not synced).'):`Run ${r.no} saved, but an event wasn't found. Open it to check or mark by hand.`,res.delay!=null?'ok':'warn');
+  tab('tabRuns');openRun(rec);
+}
+
+// ---------- live loop + overlay
+const cv=$('cv'),cx=cv.getContext('2d');
+let lastDet=0;
+function loop(){
+  requestAnimationFrame(loop);
+  const v=$('cam');if(!v.videoWidth)return;
+  if(S.camW!==v.videoWidth||S.camH!==v.videoHeight){S.camW=v.videoWidth;S.camH=v.videoHeight;const k=Math.min(1,1280/Math.max(S.camW,S.camH));cv.width=Math.round(S.camW*k);cv.height=Math.round(S.camH*k);cv.parentElement.style.aspectRatio=cv.width+'/'+cv.height}
+  const now=performance.now();
+  trim(S.accel,now);trim(S.aud,now);
+  const r=S.run&&!S.run.done?S.run:null;
+  if(r&&now-lastDet>100){lastDet=now;liveDetect(r,now)}
+  draw(now,r);
+  if(now%1000<20)sensorLine();
+}
+function liveDetect(r,now){
+  const tmp={...r,audMin:isFinite(r.audMin)?r.audMin:S.liveOff};
+  const{A,G}=runArrays(tmp);const d=detect(A,G,r.p);r.live=d;
+  if(d.base)S.frozen=d.base;
+  const el=now-r.t0;
+  if(el>=r.p.armMs&&d.ped==null)setStatus('GO: press the pedal now','ok');
+  $('rPed').textContent=d.ped!=null?ms(d.ped):'–';
+  $('rMot').textContent=d.mot!=null?ms(d.mot):'–';
+  if(d.delay!=null){$('bigDelay').textContent=ms(r.calib?d.delay-r.calib.offset:d.delay);setStatus('Motion found. Stopping shortly…','ok')}
+  if((d.mot!=null&&el>d.mot+r.p.postMs)||el>r.p.maxMs)finish();
+}
+function draw(now,r){
+  const W=cv.width,H=cv.height,f=Math.max(14,Math.min(W,H)/24);
+  cx.drawImage($('cam'),0,0,W,H);
+  // top band
+  const lines=[];const d=new Date();
+  lines.push('PEDAL LAG TEST  '+localStamp(d));
+  if(r){const m=r.meta;lines.push(`Run ${r.no} · ${m.charge||'?'}% · One-pedal ${m.drive} · ${m.start} · ${m.press}`);
+    const el=now-r.t0;lines.push(`t = ${(el/1000).toFixed(3)} s`+(el<r.p.armMs?'   WAIT':r.live&&r.live.ped==null?'   GO':''))}
+  else lines.push(S.sync?'SYNC CHECK: tap phone edge on padded surface':'Ready (not recording)');
+  lines.push(S.calib?`Sync offset ${S.calib.offset.toFixed(1)} ms (${S.calib.n} taps)`:'Not synced');
+  cx.fillStyle='rgba(0,0,0,.6)';cx.fillRect(0,0,W,f*1.35*lines.length+f*0.5);
+  cx.font=`600 ${f}px system-ui,sans-serif`;cx.textBaseline='top';
+  lines.forEach((t,i)=>{cx.fillStyle=i===0?'#ffffff':'#d6dde0';cx.fillText(t,f*0.5,f*0.4+i*f*1.35)});
+  // charts
+  const span=4000,ch=Math.round(H*0.09),gap=f*0.3,y2=H-ch-f*0.6,y1=y2-ch-gap-f*1.2,top=y1-f*1.6;
+  cx.fillStyle='rgba(0,0,0,.6)';cx.fillRect(0,top,W,H-top);
+  const X=t=>W-(now-t)/span*W;
+  const base=S.frozen||S.ema;
+  // accel
+  const mThr=r?r.p.motThr:P.motThr;const mMax=Math.max(mThr*4,1.5);
+  cx.font=`${f*0.8}px system-ui,sans-serif`;cx.fillStyle='#ff6a3d';cx.fillText('Acceleration change (m/s²)',f*0.5,y1-f*1.05);
+  strip(y1,ch,mMax,mThr,'#ff6a3d',base?S.accel.map(g=>[X(g.t),Math.hypot(g.x-base[0],g.y-base[1],g.z-base[2])]):[]);
+  // audio
+  const aThr=r&&r.live?r.live.aThr:P.audMin;const aMax=Math.max(aThr*2,0.05);
+  cx.fillStyle='#35d0ba';cx.fillText('Sound level',f*0.5,y2-f*1.05);
+  strip(y2,ch,aMax,aThr,'#35d0ba',S.aud.map(a=>[X(a.t),a.pk]));
+  // markers
+  if(r&&r.live){const L=r.live;for(const[t,c,lab]of[[L.ped,'#35d0ba','PEDAL'],[L.mot,'#ff6a3d','MOTION']])if(t!=null){const x=X(t+r.t0);if(x>0){cx.strokeStyle=c;cx.lineWidth=3;cx.beginPath();cx.moveTo(x,y1);cx.lineTo(x,y2+ch);cx.stroke();cx.fillStyle=c;cx.fillText(lab,Math.min(x+4,W-f*4),y1+2)}}
+    if(L.delay!=null){const txt=`DELAY ${Math.round(L.delay)} ms`+(r.calib?`  (sync-corrected ${Math.round(L.delay-r.calib.offset)} ms)`:'');cx.font=`700 ${f*1.2}px system-ui,sans-serif`;cx.fillStyle='#ffffff';cx.fillText(txt,f*0.5,top+f*0.2)}}
+  if(r){cx.fillStyle='#ff3b30';cx.beginPath();cx.arc(W-f,f,f*0.45,0,7);cx.fill()}
+}
+function strip(y,h,max,thr,col,pts){
+  const W=cv.width;cx.strokeStyle='rgba(255,255,255,.25)';cx.lineWidth=1;cx.setLineDash([6,6]);const ty=y+h-Math.min(1,thr/max)*h;cx.beginPath();cx.moveTo(0,ty);cx.lineTo(W,ty);cx.stroke();cx.setLineDash([]);
+  cx.strokeStyle=col;cx.lineWidth=2;cx.beginPath();let s=false;for(const[x,v]of pts){if(x<0)continue;const yy=y+h-Math.min(1,v/max)*h;if(!s){cx.moveTo(x,yy);s=true}else cx.lineTo(x,yy)}cx.stroke();
+}
+
+// ---------- files
+function csv(r){
+  const{A,G}=runArrays(r);const m=r.meta,c=r.calib;
+  const ivs=[];for(let i=1;i<G.length;i++)ivs.push(G[i].t-G[i-1].t);
+  const H=[
+    ['file','Pedal lag test raw data'],['app_version',VER],['run_id',r.id],['run_number',r.no],['recorded_local',r.local],['recorded_utc',r.created],['timezone',r.tz],
+    ['charge_pct',m.charge],['one_pedal_setting',m.drive],['start',m.start],['pedal_press',m.press],['outside_temp_c',m.temp],['notes',m.notes],
+    ['device',r.ua],['camera',r.cam.w+'x'+r.cam.h],['video_format',r.mime],
+    ['time_zero','t_ms = 0 when Record run was pressed; all times on the browser high-resolution clock (performance.now)'],
+    ['accel_source','DeviceMotionEvent accelerationIncludingGravity x,y,z and acceleration (gravity removed) lin_x,lin_y,lin_z in m/s^2; event timestamps'],
+    ['accel_samples',G.length],['accel_median_interval_ms',ivs.length?median(ivs).toFixed(2):''],
+    ['audio_source','microphone, echo cancellation/noise suppression/auto gain off; per 128-frame block: peak absolute level (0-1), time of peak, RMS'],
+    ['audio_sample_rate_hz',r.sr],['audio_blocks',A.length],['audio_clock_offset_ms',isFinite(r.audMin)?r.audMin.toFixed(3):''],
+    ['sync_offset_ms',c?c.offset.toFixed(2):'not done'],['sync_taps',c?c.n:''],['sync_spread_ms',c&&c.spread!=null?c.spread.toFixed(1):''],['sync_tap_offsets_ms',c?c.all.map(x=>x.toFixed(1)).join(' '):''],['sync_done_local',c?c.local:''],
+    ['run_length_ms',(r.t1-r.t0).toFixed(1)]
+  ];
+  const q=v=>{v=v==null?'':String(v);return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+  let s=H.map(([k,v])=>'# '+k+','+q(v)).join('\n')+'\n';
+  s+='stream,t_ms,x,y,z,lin_x,lin_y,lin_z,sensor_interval_ms,audio_peak_t_ms,audio_peak,audio_rms\n';
+  const rows=[];
+  for(const g of G)rows.push([g.t,'accel,'+g.t.toFixed(3)+','+g.x+','+g.y+','+g.z+','+(g.lx??'')+','+(g.ly??'')+','+(g.lz??'')+','+(g.iv??'')+',,,']);
+  for(const a of A)rows.push([a.t,'audio,'+a.t.toFixed(3)+',,,,,,,,'+a.tp.toFixed(3)+','+a.pk.toFixed(6)+','+a.rms.toFixed(6)]);
+  rows.sort((a,b)=>a[0]-b[0]);
+  return s+rows.map(x=>x[1]).join('\n')+'\n';
+}
+function results(r){
+  const a=r.auto,mn=r.manual,c=r.calib;
+  const corr=v=>v!=null&&c?v-c.offset:null;
+  const mp=mn.ped!=null?mn.ped:a.ped,mm=mn.mot!=null?mn.mot:a.mot;
+  const md=(mn.ped!=null||mn.mot!=null)&&mp!=null&&mm!=null?mm-mp:null;
+  return{a,mn,c,autoDelay:a.delay,autoCorr:corr(a.delay),manDelay:md,manCorr:corr(md)};
+}
+function summary(r){
+  const R=results(r),m=r.meta,b=fileBase(r);
+  const f=v=>v==null?'not found':v.toFixed(1)+' ms';
+  return [
+`PEDAL LAG TEST - RUN SUMMARY`,
+`App version ${VER}`,'',
+`Run ${r.no}`,`Recorded: ${r.local} (${r.tz}), UTC ${r.created}`,
+`Charge: ${m.charge||'not entered'}%`,`One-pedal setting: ${m.drive}`,`Start: ${m.start}`,`Pedal press: ${m.press}`,`Outside temperature: ${m.temp||'not entered'} C`,`Notes: ${m.notes||'none'}`,'',
+`RESULTS (times from pressing Record)`,
+`Pedal sound (auto): ${f(R.a.ped)}`,`Motion start (auto): ${f(R.a.mot)}`,
+`Delay (auto, raw): ${f(R.autoDelay)}`,
+`Delay (auto, sync-corrected): ${R.c?f(R.autoCorr):'no sync check done'}`,
+...(R.manDelay!=null?[`Hand marks: pedal ${f(R.mn.ped)}, motion ${f(R.mn.mot)}`,`Delay with hand marks (raw): ${f(R.manDelay)}`,`Delay with hand marks (sync-corrected): ${R.c?f(R.manCorr):'no sync check done'}`]:[`Hand marks: none`]),'',
+`SYNC CHECK`,R.c?`Offset ${R.c.offset.toFixed(1)} ms from ${R.c.n} taps, spread ${R.c.spread.toFixed(1)} ms, done ${R.c.local}`:'Not done before this run','',
+`DETECTION SETTINGS`,
+`Pedal: first sound after ${r.p.armMs} ms louder than ${r.p.audFactor} x background and at least ${r.p.audMin} (threshold used ${R.a.aThr!=null?R.a.aThr.toFixed(4):'?'}, background ${R.a.noise!=null?R.a.noise.toFixed(4):'?'})`,
+`Motion: acceleration change from the 0.6 s resting level above ${r.p.motThr} m/s2 for ${r.p.sustain} samples; resting noise ${R.a.mNoise!=null?R.a.mNoise.toFixed(3):'?'} m/s2`,'',
+`DEVICE`,r.ua,`Camera ${r.cam.w}x${r.cam.h}, audio ${r.sr} Hz, motion samples ${r.accel.length} over ${((r.t1-r.t0)/1000).toFixed(1)} s`,'',
+`FILES AND SHA-256 FINGERPRINTS`,
+`${b}.${ext(r.mime)}  ${r.hash.video||'?'}`,
+...(r.raw?[`${b}_plain.${ext(r.mime)}  ${r.hash.raw||'?'}`]:[]),
+`${b}.csv  ${r.hash.csv||'?'}`,'',
+`The CSV holds every sensor reading exactly as received, untrimmed and unfiltered. The video has the live readings drawn onto each frame. See the Method page in the app for how events are found and the accuracy limits.`
+].join('\n')+'\n';
+}
+const ext=m=>/mp4/.test(m||'')?'mp4':'webm';
+
+// ---------- runs list + review
+async function listRuns(){
+  let a=[];try{a=await allRuns()}catch(e){$('runList').innerHTML='<p class="mute">Run storage is not available in this browser.</p>';return}
+  a.sort((x,y)=>y.created.localeCompare(x.created));
+  if(!a.length){$('runList').innerHTML='<p class="mute">No runs yet.</p>';return}
+  const box=$('runList');box.textContent='';
+  for(const r of a){const R=results(r);const d=document.createElement('div');d.className='run';
+    const t=document.createElement('div');t.className='t';
+    const l1=document.createElement('div');l1.innerHTML='<b></b>';l1.firstChild.textContent=`Run ${r.no} · ${R.autoDelay!=null?Math.round(R.autoDelay)+' ms':'no result'}`+(R.autoCorr!=null?` (sync ${Math.round(R.autoCorr)} ms)`:'')+(R.manDelay!=null?` · marked ${Math.round(R.manDelay)} ms`:'');
+    const l2=document.createElement('div');l2.className='mute';l2.textContent=`${r.local.slice(0,19)} · ${r.meta.charge||'?'}% · ${r.meta.drive} · ${r.meta.start}`;
+    t.append(l1,l2);const b=document.createElement('button');b.className='small';b.textContent='Open';b.onclick=()=>openRun(r);d.append(t,b);box.appendChild(d)}
+}
+let cur=null,zoom=true,markMode=null;
+function openRun(r){
+  cur=r;zoom=true;markMode=null;$('list').hidden=true;$('review').hidden=false;
+  $('rvTitle').textContent='Run '+r.no;
+  $('rvMeta').textContent=`${r.local.slice(0,19)} · ${r.meta.charge||'?'}% charge · One-pedal ${r.meta.drive} · ${r.meta.start} · ${r.meta.press}`+(r.meta.temp?` · ${r.meta.temp} °C`:'')+(r.meta.notes?` · ${r.meta.notes}`:'');
+  const v=$('rvVideo');if(v.src)URL.revokeObjectURL(v.src);v.src=r.video?URL.createObjectURL(r.video):'';
+  $('dRaw').hidden=!r.raw;
+  $('rvHash').textContent=`Video SHA-256 ${r.hash.video||'?'} · CSV SHA-256 ${r.hash.csv||'?'}`;
+  showRes();requestAnimationFrame(chart);window.scrollTo(0,0);
+}
+function showRes(){
+  const R=results(cur);const e=$('rvRes');
+  let t=R.autoDelay!=null?`Delay ${Math.round(R.autoDelay)} ms`+(R.c?`, sync-corrected ${Math.round(R.autoCorr)} ms`:', not synced'):'Automatic detection did not find both events.';
+  if(R.manDelay!=null)t+=` · With your marks: ${Math.round(R.manDelay)} ms`+(R.c?` (sync-corrected ${Math.round(R.manCorr)} ms)`:'');
+  e.textContent=t;e.className='status '+(R.autoDelay!=null||R.manDelay!=null?'ok':'warn');
+}
+$('bBack').onclick=()=>{$('review').hidden=true;$('list').hidden=false;cur=null;listRuns()};
+$('bZoom').onclick=()=>{zoom=!zoom;$('bZoom').textContent=zoom?'Whole run':'Zoom to event';chart()};
+$('bMarkP').onclick=()=>{markMode='ped';$('markHint').textContent='Tap the timeline where the pedal was pressed.'};
+$('bMarkM').onclick=()=>{markMode='mot';$('markHint').textContent='Tap the timeline where the car started moving.'};
+$('bClearM').onclick=async()=>{if(!cur)return;cur.manual={ped:null,mot:null};await save();};
+$('bRedo').onclick=async()=>{if(!cur)return;readSet();cur.p={...P};const{A,G}=runArrays(cur);const d=detect(A,G,cur.p);cur.auto={ped:d.ped,mot:d.mot,delay:d.delay,aThr:d.aThr,noise:d.noise,mNoise:d.mNoise};await save()};
+async function save(){try{await putRun(cur)}catch(e){}showRes();chart()}
+$('bDel').onclick=()=>{if(!cur)return;const r=cur;ask(`Delete run ${r.no} from this phone? Files you already saved are not affected.`,async()=>{await delRun(r.id);$('bBack').onclick()})};
+
+let view={t0:0,t1:1};
+function chart(){
+  const c=$('chart');if(!cur||!c.clientWidth)return;const dpr=devicePixelRatio||1;
+  c.width=c.clientWidth*dpr;c.height=c.clientHeight*dpr;const g=c.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);
+  const W=c.clientWidth,H=c.clientHeight;g.clearRect(0,0,W,H);
+  const{A,G}=runArrays(cur);const a=cur.auto,mn=cur.manual;
+  const len=(cur.t1-cur.t0);
+  const anchor=mn.ped??a.ped;
+  if(zoom&&anchor!=null){view={t0:anchor-700,t1:anchor+1300}}else view={t0:0,t1:len};
+  const X=t=>(t-view.t0)/(view.t1-view.t0)*W;
+  const ref=anchor!=null?anchor:cur.p.armMs;const w=G.filter(q=>q.t>=ref-600&&q.t<=ref);
+  const base=w.length?[0,1,2].map(i=>w.reduce((s,q)=>s+[q.x,q.y,q.z][i],0)/w.length):null;
+  const pad=24,h=(H-pad*2)/2;
+  // grid labels
+  g.font='12px system-ui,sans-serif';g.fillStyle='#9aa4a9';g.textBaseline='top';
+  const step=(view.t1-view.t0)>4000?1000:200;
+  for(let t=Math.ceil(view.t0/step)*step;t<=view.t1;t+=step){const x=X(t);g.fillStyle='#2b3135';g.fillRect(x,pad,1,H-pad*2);g.fillStyle='#9aa4a9';g.fillText(anchor!=null&&zoom?Math.round(t-anchor)+'':(t/1000).toFixed(step<1000?1:0)+'s',x+2,H-pad+4)}
+  g.fillText(zoom&&anchor!=null?'ms from pedal':'time from Record',4,4);
+  // accel
+  const mMax=Math.max(cur.p.motThr*4,1.5);
+  if(base){g.strokeStyle='#ff6a3d';g.lineWidth=2;g.beginPath();let s=false;for(const q of G){if(q.t<view.t0||q.t>view.t1)continue;const x=X(q.t),y=pad+h-Math.min(1,Math.hypot(q.x-base[0],q.y-base[1],q.z-base[2])/mMax)*h;s?g.lineTo(x,y):(g.moveTo(x,y),s=true)}g.stroke();
+    const ty=pad+h-cur.p.motThr/mMax*h;g.setLineDash([5,5]);g.strokeStyle='#ff6a3d88';g.beginPath();g.moveTo(0,ty);g.lineTo(W,ty);g.stroke();g.setLineDash([])}
+  // audio
+  const aMax=Math.max((a.aThr||cur.p.audMin)*2,0.05);const y0=pad+h;
+  g.strokeStyle='#35d0ba';g.lineWidth=1.5;g.beginPath();let s2=false;for(const q of A){if(q.t<view.t0||q.t>view.t1)continue;const x=X(q.t),y=y0+h-Math.min(1,q.pk/aMax)*h;s2?g.lineTo(x,y):(g.moveTo(x,y),s2=true)}g.stroke();
+  if(a.aThr){const ty=y0+h-Math.min(1,a.aThr/aMax)*h;g.setLineDash([5,5]);g.strokeStyle='#35d0ba88';g.beginPath();g.moveTo(0,ty);g.lineTo(W,ty);g.stroke();g.setLineDash([])}
+  // markers
+  const mk=(t,col,dash,lab,row)=>{if(t==null)return;const x=X(t);g.strokeStyle=col;g.lineWidth=2;g.setLineDash(dash?[4,4]:[]);g.beginPath();g.moveTo(x,pad);g.lineTo(x,H-pad);g.stroke();g.setLineDash([]);g.fillStyle=col;g.fillText(lab,Math.min(x+3,W-60),pad+2+row*14)};
+  mk(a.ped,'#ffffff',false,'pedal',0);mk(a.mot,'#ffffff',false,'motion',1);mk(mn.ped,'#ffd166',true,'pedal (you)',2);mk(mn.mot,'#ffd166',true,'motion (you)',3);
+  chart.X=t=>t;chart.inv=x=>view.t0+x/W*(view.t1-view.t0);
+}
+$('chart').addEventListener('pointerdown',async e=>{if(!cur||!markMode)return;const rc=e.currentTarget.getBoundingClientRect();const t=chart.inv(e.clientX-rc.left);cur.manual[markMode]=t;markMode=null;$('markHint').textContent='Mark saved. Tap Mark pedal or Mark motion to change it.';await save()});
+new ResizeObserver(()=>{if(cur)chart()}).observe($('chart'));
+
+function files(r){const b=fileBase(r),fs=[];if(r.video)fs.push(new File([r.video],b+'.'+ext(r.mime),{type:r.video.type}));if(r.raw)fs.push(new File([r.raw],b+'_plain.'+ext(r.mime),{type:r.raw.type}));fs.push(new File([csv(r)],b+'.csv',{type:'text/csv'}));fs.push(new File([summary(r)],b+'_summary.txt',{type:'text/plain'}));return fs}
+$('dVid').onclick=()=>{if(cur&&cur.video)dl(cur.video,fileBase(cur)+'.'+ext(cur.mime))};
+$('dRaw').onclick=()=>{if(cur&&cur.raw)dl(cur.raw,fileBase(cur)+'_plain.'+ext(cur.mime))};
+$('dCsv').onclick=()=>{if(cur)dl(new Blob([csv(cur)],{type:'text/csv'}),fileBase(cur)+'.csv')};
+$('dSum').onclick=()=>{if(cur)dl(new Blob([summary(cur)],{type:'text/plain'}),fileBase(cur)+'_summary.txt')};
+$('dShare').onclick=async()=>{if(!cur)return;const fs=files(cur);try{if(navigator.canShare&&navigator.canShare({files:fs}))await navigator.share({files:fs,title:'Pedal lag test run '+cur.no});else{for(const f of fs)dl(f,f.name)}}catch(e){if(e.name!=='AbortError')for(const f of fs)dl(f,f.name)}};
+$('bTable').onclick=async()=>{
+  const a=(await allRuns()).sort((x,y)=>x.created.localeCompare(y.created));
+  const q=v=>{v=v==null?'':String(v);return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+  const f=v=>v==null?'':v.toFixed(1);
+  let s='run,recorded_local,charge_pct,one_pedal,start,pedal_press,temp_c,auto_delay_ms,auto_delay_sync_ms,marked_delay_ms,marked_delay_sync_ms,sync_offset_ms,sync_taps,motion_threshold,notes,video_sha256,csv_sha256\n';
+  for(const r of a){const R=results(r);s+=[r.no,r.local,r.meta.charge,r.meta.drive,r.meta.start,r.meta.press,r.meta.temp,f(R.autoDelay),f(R.autoCorr),f(R.manDelay),f(R.manCorr),R.c?R.c.offset.toFixed(1):'',R.c?R.c.n:'',r.p.motThr,r.meta.notes,r.hash.video,r.hash.csv].map(q).join(',')+'\n'}
+  const d=new Date();dl(new Blob([s],{type:'text/csv'}),'PedalLag_runs_'+d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+'.csv');
+};
+}
+</script>
+</body>
+</html>
