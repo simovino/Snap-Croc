@@ -33,7 +33,7 @@ button.small{min-height:40px;padding:6px 10px;font-size:14px}
 .readout span{display:block;color:var(--mute);font-size:13px}
 .readout b{font-size:24px;font-variant-numeric:tabular-nums}
 #bigDelay{color:var(--acc)}
-.btns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.btns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:12px}
 .status{margin:10px 0;padding:10px 12px;border-radius:10px;background:var(--panel);font-size:15px}
 .status.warn{border-left:4px solid var(--warn)}.status.ok{border-left:4px solid var(--teal)}.status.bad{border-left:4px solid var(--bad)}
 label{display:block;font-size:14px;color:var(--mute);margin:10px 0 4px}
@@ -75,6 +75,12 @@ code{overflow-wrap:anywhere}
 <main>
 
 <section id="pTest">
+<div class="btns">
+<button id="bStart" class="pri">Start sensors</button>
+<button id="bSync" disabled>Sync check</button>
+<button id="bRec" class="rec" disabled>Record run</button>
+<button id="bStop" disabled>Stop</button>
+</div>
 <div class="stage"><canvas id="cv" width="720" height="1280"></canvas><div id="stageMsg">Tap Start sensors to begin</div></div>
 <div class="readout">
 <div><span>Pedal</span><b id="rPed">–</b></div>
@@ -82,12 +88,6 @@ code{overflow-wrap:anywhere}
 <div><span>Delay</span><b id="bigDelay">–</b></div>
 </div>
 <div id="status" class="status">Start the sensors, do a sync check, then record runs.</div>
-<div class="btns">
-<button id="bStart" class="pri">Start sensors</button>
-<button id="bSync" disabled>Sync check</button>
-<button id="bRec" class="rec" disabled>Record run</button>
-<button id="bStop" disabled>Stop</button>
-</div>
 
 <h2>This run</h2>
 <div class="grid2">
@@ -209,7 +209,7 @@ code{overflow-wrap:anywhere}
 
 <script>
 {
-const VER='1.0.0';
+const VER='1.0.1';
 const $=id=>document.getElementById(id);
 $('ver').textContent=VER;
 const DEF={armMs:2000,audFactor:6,audMin:0.03,motThr:0.4,sustain:3,jerkThr:3,postMs:3000,maxMs:20000,raw:false};
